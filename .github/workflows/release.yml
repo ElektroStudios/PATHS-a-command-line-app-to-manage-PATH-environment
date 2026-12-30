@@ -86,7 +86,6 @@ jobs:
         run: |
           import os
           import shutil
-          import zipfile
           from pathlib import Path
 
           workspace = Path(os.environ['GITHUB_WORKSPACE'])
@@ -105,8 +104,8 @@ jobs:
           # Use fresh build output, not the binaries stored in the installer ZIP.
           shutil.copytree(source, target)
 
-          # The launcher and context-menu icons exist only in the installer ZIP.
-          # Preserve their exact bytes without executing the launcher.
+          # Stage the tracked launcher and context-menu icons directly from the repository.
+          # Preserve their contents without executing the launcher.
           resources = (
               'PATHS.cmd',
               'PATHS.Add.ico',
@@ -115,20 +114,20 @@ jobs:
               'PATHS.Remove.ico',
               'PATHS.Title.ico',
           )
-          with zipfile.ZipFile(workspace / '# Inno Setup Source-Code.zip') as archive:
-              for name in resources:
-                  data = archive.read(f'{{app}}/{name}')
-                  if not data:
-                      raise ValueError(f'Empty installer resource: {name}')
-                  if name.endswith('.ico') and data[:4] != bytes((0, 0, 1, 0)):
-                      raise ValueError(f'Invalid icon resource: {name}')
-                  destination = target / name
-                  if destination.exists():
-                      if not destination.is_file() or destination.read_bytes() != data:
-                          raise ValueError(f'Conflicting installer resource: {name}')
-                  else:
-                      destination.write_bytes(data)
-                  print(f'Included original installer resource: {name}')
+          for name in resources:
+              root = 'Scripts' if name.endswith('.cmd') else 'Assets'
+              data = (workspace / root / name).read_bytes()
+              if not data:
+                  raise ValueError(f'Empty installer resource: {name}')
+              if name.endswith('.ico') and data[:4] != bytes((0, 0, 1, 0)):
+                  raise ValueError(f'Invalid icon resource: {name}')
+              destination = target / name
+              if destination.exists():
+                  if not destination.is_file() or destination.read_bytes() != data:
+                      raise ValueError(f'Conflicting installer resource: {name}')
+              else:
+                  destination.write_bytes(data)
+              print(f'Included tracked installer resource: {name}')
 
           print('Staged application and required distribution resources.')
 
@@ -151,8 +150,8 @@ jobs:
       changelog-path: 'Docs/CHANGELOG.md'
       executable: 'PATHS.exe'
 
-      # Replace the legacy application payload, leaving the original ZIP unchanged.
-      replace-app-payload: true
+      # Require an empty application directory in the installer source archive.
+      replace-app-payload: false
 
       # Exclude PDB symbols and assembly XML documentation from both packages.
       # Preserve runtime dependencies and configuration files.
